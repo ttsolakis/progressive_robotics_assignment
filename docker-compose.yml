@@ -1,0 +1,12 @@
+services:
+  ros2_dev:
+    build: .
+    container_name: ros2_humble_dev
+    tty: true          # keep the container running with an interactive TTY
+    stdin_open: true   # allow interactive input (docker exec -it ...)
+    working_dir: /ros2_ws
+
+    # Mount the local src directory into the ROS 2 workspace in the container
+    volumes:
+      - ./src:/ros2_ws/src
+
