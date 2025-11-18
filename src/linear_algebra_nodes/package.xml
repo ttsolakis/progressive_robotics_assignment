@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>linear_algebra_nodes</name>
+  <version>0.0.1</version>
+  <description>Client and server nodes for the linear algebra least-squares service.</description>
+
+  <maintainer email="tas.tsolakis@gmail.com">Tasos</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- Core ROS 2 dependencies -->
+  <depend>rclcpp</depend>
+  <depend>geometry_msgs</depend>
+
+  <!-- Our custom service package -->
+  <depend>linear_algebra_service</depend>
+
+  <!-- Extra libraries used in the implementation -->
+  <depend>yaml-cpp</depend>
+  <depend>eigen3_cmake_module</depend>
+  <depend>Eigen3</depend>
+
+</package>
