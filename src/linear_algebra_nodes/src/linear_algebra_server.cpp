@@ -18,6 +18,27 @@ LinearAlgebraServerNode::LinearAlgebraServerNode(const rclcpp::NodeOptions & opt
       this,
       std::placeholders::_1,
       std::placeholders::_2));
+
+// Subscriber: listen to the client's published solution x
+  solution_sub_ = this->create_subscription<geometry_msgs::msg::Vector3>(
+    "least_squares_solution",
+    10,
+    std::bind(&LinearAlgebraServerNode::on_solution_msg,
+              this,
+              std::placeholders::_1));
+
+  // Start worker thread that waits on the condition variable
+  worker_thread_ = std::thread(&LinearAlgebraServerNode::worker_loop, this);
+}
+
+LinearAlgebraServerNode::~LinearAlgebraServerNode()
+{
+  // Stop worker loop
+  running_ = false;
+  cv_.notify_all();
+  if (worker_thread_.joinable()) {
+    worker_thread_.join();
+  }
 }
 
 void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr request, SolveLS::Response::SharedPtr response)
@@ -217,6 +238,45 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
   RCLCPP_INFO(
     this->get_logger(),
     "Sent response with x', R' and d'.");
+}
+
+// Subscriber callback: store last solution and notify worker thread
+void LinearAlgebraServerNode::on_solution_msg(
+  const geometry_msgs::msg::Vector3::SharedPtr msg)
+{
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    last_solution_ = *msg;
+    has_new_solution_ = true;
+  }
+  cv_.notify_one();
+}
+
+// Worker thread: waits on condition variable, prints received x
+void LinearAlgebraServerNode::worker_loop()
+{
+  std::unique_lock<std::mutex> lock(mutex_);
+  while (running_) {
+    cv_.wait(lock, [this]() {
+      return has_new_solution_ || !running_;
+    });
+
+    if (!running_) {
+      break;
+    }
+
+    // Copy data locally
+    auto msg = last_solution_;
+    has_new_solution_ = false;
+
+    lock.unlock();
+    RCLCPP_INFO(
+      this->get_logger(),
+      "Worker thread: received x from topic 'least_squares_solution': "
+      "[%.3f, %.3f, %.3f]",
+      msg.x, msg.y, msg.z);
+    lock.lock();
+  }
 }
 
 int main(int argc, char ** argv)
