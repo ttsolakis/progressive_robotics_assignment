@@ -1,0 +1,21 @@
+# SolveLeastSquares.srv
+
+# Request:
+# A_rows: M rows of the matrix A (M x 3), each as a Vector3 (a_i1, a_i2, a_i3)
+geometry_msgs/Vector3[] A_rows
+
+# b: 3D vector in R^3
+geometry_msgs/Vector3 b
+
+---
+# Response:
+
+# x_transformed: x' = R' * x + d'
+geometry_msgs/Vector3 x_transformed
+
+# R_rows: 3 rows of the 3x3 rotation matrix R'
+# (R_rows[0] = first row, etc.). Document that it must be length 3.
+geometry_msgs/Vector3[] R_rows
+
+# d: 3D displacement vector d'
+geometry_msgs/Vector3 d
