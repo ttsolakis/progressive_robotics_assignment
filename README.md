@@ -9,7 +9,7 @@ are built with `colcon`.
 
 ---
 
-## Repository Layout (Step 1)
+## Repository Layout
 
 ```text
 .
@@ -17,7 +17,8 @@ are built with `colcon`.
 ├── docker-compose.yml     # docker compose setup for the dev container
 ├── README.md              # This file
 └── src/                   # ROS 2 workspace source packages
-    └── .gitkeep
+    ├── linear_algebra_service/   # Service definition package (SolveLeastSquares.srv)
+    └── linear_algebra_nodes/     # Client & server nodes using Eigen + yaml-cpp
 ```
 
 ---
@@ -109,9 +110,263 @@ docker compose down
 
 ---
 
+## Step 2 – Linear Algebra ROS 2 Service (C++)
+
+Step 2 implements a ROS 2 service and two C++ nodes:
+
+- **`linear_algebra_service`** – defines the service interface
+  `SolveLeastSquares.srv`.
+- **`linear_algebra_nodes`** – contains:
+  - a **server node** (`linear_algebra_server`) that solves a least-squares
+    problem, applies a random 3D transform, and returns the transformed
+    solution, and
+  - a **client node** (`linear_algebra_client`) that reads input from YAML,
+    calls the service, inverts the transform, and publishes the recovered
+    solution.
+
+### 2.1 Service definition (`linear_algebra_service`)
+
+The package `linear_algebra_service` defines a single service:
+
+```text
+SolveLeastSquares.srv
+```
+
+**Request**
+
+- `geometry_msgs/Vector3[] a_rows`  
+  M rows of matrix \(A\) (size M × 3), each as a Vector3 `(a_i1, a_i2, a_i3)`.
+- `float64[] b`  
+  Vector \(b\) of size M, matching the number of rows of \(A\).
+
+This encodes an overdetermined system:
+
+\[ A \in \mathbb{R}^{M \times 3}, \quad b \in \mathbb{R}^M, \quad M \ge 3. \]
+
+**Response**
+
+- `geometry_msgs/Vector3 x_transformed`  
+  The transformed solution \(x' = R' x + d'\).
+- `geometry_msgs/Vector3[] r_rows`  
+  Three rows of the 3×3 rotation matrix \(R'\) (array size is 3).
+- `geometry_msgs/Vector3 d`  
+  Displacement vector \(d'\).
+
+### 2.2 Node behavior (`linear_algebra_nodes`)
+
+#### Client node – `linear_algebra_client`
+
+1. On startup, it loads an M×3 matrix `A` and an M×1 vector `b` from a YAML file:
+
+   - Default location (inside the container):
+     ```text
+     /ros2_ws/install/share/linear_algebra_nodes/config/least_squares_input.yaml
+     ```
+
+   - This path can be overridden using the `config_file` parameter.
+
+2. It sends a **SolveLeastSquares** request to the server:
+
+   - `a_rows` is filled from the rows of `A`.
+   - `b` is filled from the entries of the vector `b`.
+
+3. When the response arrives, the client:
+
+   - Rebuilds \(R'\) from the 3 row vectors.
+   - Rebuilds \(d'\) and the transformed solution \(x'\).
+   - Recovers the original least-squares solution \(x\) via:
+
+     \[ x = R'^T (x' - d') \]
+
+   - Publishes \(x\) to the topic:
+
+     ```text
+     least_squares_solution   (geometry_msgs/msg/Vector3)
+     ```
+
+#### Server node – `linear_algebra_server`
+
+1. When a request is received, the server:
+
+   - Constructs `A` (M×3) and `b` (M×1) from the request.
+   - Checks that `M >= 3` and that `b.size() == M`.
+   - Computes the rank of `A` using SVD.
+   - If `rank(A) == 3`:
+     - Solves the **plain least-squares problem**:
+
+       \[ \min_x \; \|A x - b\|_2^2 \]
+
+   - If `rank(A) < 3`:
+     - Uses **Tikhonov regularization**:
+
+       \[ \min_x \; \|A x - b\|_2^2 + \delta^2 \|x - c\|_2^2, \]
+
+       implemented as an augmented least-squares system.
+       (delta, c are now hardcoded: TODO: make delta adaptive, c user parameter)
+
+2. From the solution \(x\), the server then:
+
+   - Samples random roll–pitch–yaw angles in \([0, 2\pi]\).
+   - Builds a 3D rotation matrix \(R' \in SO(3)\) as:
+
+     \[ R' = R_z(	ext{yaw}) \, R_y(	ext{pitch}) \, R_x(	ext{roll}) \]
+
+   - Samples a random displacement \(d' \in [-1, 1]^3\).
+   - Computes:
+
+     \[ x' = R' x + d' \]
+
+   - Sends `x_transformed`, `r_rows` (rows of \(R'\)), and `d` back in the
+     response.
+
+3. In addition, the server:
+
+   - Subscribes to the topic `least_squares_solution` (the client’s
+     published \(x\)).
+   - Maintains a worker thread that waits on a condition variable.
+   - Each time a new message arrives on `least_squares_solution`, the
+     subscriber callback:
+     - Stores the latest \(x\),
+     - Notifies the condition variable.
+   - The worker thread wakes up, prints the received solution \(x\), and
+     then waits again for future messages.
+
+---
+
+## 2.3 Building the packages inside the Docker container
+
+From the **host** (repository root):
+
+```bash
+docker exec -it ros2_humble_dev bash
+```
+
+Inside the container:
+
+```bash
+cd /ros2_ws
+
+# Optional: clean previous builds
+rm -rf build install log
+
+# Build all packages (service + nodes)
+colcon build --merge-install
+```
+
+> Note: `--merge-install` places all install files under `/ros2_ws/install`.
+
+After the build completes, source the ROS 2 underlay and workspace:
+
+```bash
+source /opt/ros/humble/setup.bash
+source install/local_setup.bash
+```
+
+If, for any reason, the packages are not visible yet to `ros2`, you can
+ensure the overlay is on the prefix path explicitly:
+
+```bash
+export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
+export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
+```
+
+You can confirm that the packages are visible with:
+
+```bash
+ros2 pkg list | grep linear
+# Expected:
+# linear_algebra_nodes
+# linear_algebra_service
+```
+
+---
+
+## 2.4 Running and verifying the linear algebra service
+
+### 1. Start the server node
+
+In **Terminal 1** (host):
+
+```bash
+docker exec -it ros2_humble_dev bash
+```
+
+Inside the container:
+
+```bash
+cd /ros2_ws
+source /opt/ros/humble/setup.bash
+source install/local_setup.bash
+export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
+export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
+
+ros2 run linear_algebra_nodes linear_algebra_server
+```
+
+You should see logs indicating the server has started and is waiting for
+requests.
+
+### 2. Start the client node
+
+In **Terminal 2** (host):
+
+```bash
+docker exec -it ros2_humble_dev bash
+```
+
+Inside the container:
+
+```bash
+cd /ros2_ws
+source /opt/ros/humble/setup.bash
+source install/local_setup.bash
+export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
+export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
+
+ros2 run linear_algebra_nodes linear_algebra_client
+```
+
+Expected behavior:
+
+- The client prints the loaded matrix `A` and vector `b` from the YAML
+  file.
+- The client sends a `SolveLeastSquares` request to the server.
+- The server logs:
+  - the received sizes of `A` and `b`,
+  - the rank of `A`,
+  - the computed least-squares solution \(x\),
+  - the random yaw/pitch/roll, displacement, and transformed solution \(x'\).
+- The client logs:
+  - the received transformed solution \(x'\),
+  - the recovered \(x\) after applying the inverse transform,
+  - and confirmation that it published \(x\) to the topic
+    `least_squares_solution`.
+- The server’s worker thread logs each received \(x\) from the topic.
+
+### 3. Inspect the published topic (optional)
+
+From another shell inside the container, you can inspect the topic:
+
+```bash
+ros2 topic echo /least_squares_solution
+```
+
+You should see the recovered \(x\) values published by the client.
+
+You can also list the service and check its type:
+
+```bash
+ros2 service list | grep solve_least_squares
+ros2 service type /solve_least_squares
+```
+
+---
+
 ## Notes on AI Assistance
 
 For transparency: I used ChatGPT to help set up the Docker-based ROS 2
-environment (Dockerfile, docker-compose.yml and this Step 1 section of
-the README). I have reviewed and understand each command and can
-modify/debug the environment during the live interview.
+environment, design the service/client architecture, and implement the
+C++ nodes (including Eigen-based least-squares, random 3D transforms,
+and the threading/condition-variable logic). I have reviewed and
+understand all code and commands and can modify or debug them during the
+live interview.
