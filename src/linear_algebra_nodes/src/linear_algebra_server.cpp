@@ -1,5 +1,8 @@
 #include "linear_algebra_server.hpp"
 #include <sstream>
+#include <random>
+#include <cmath>
+#include <algorithm>
 
 using SolveLS = linear_algebra_service::srv::SolveLeastSquares;
 
@@ -129,11 +132,68 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
         "Computed least-squares solution x = [%.3f, %.3f, %.3f]",
         x.x(), x.y(), x.z());
 
-  // Placeholder: x' = [0, 0, 0], R' = I, d' = [0, 0, 0]
-  Eigen::Vector3d x_prime = Eigen::Vector3d::Zero();
-  Eigen::Matrix3d R = Eigen::Matrix3d::Identity();
-  Eigen::Vector3d d = Eigen::Vector3d::Zero();
 
+  // ===== Random rotation R' and displacement d' =====
+
+  // Random engine (thread-local so we don't re-seed on every call)
+  static thread_local std::mt19937 rng(std::random_device{}());
+
+  const double two_pi = 2.0 * std::acos(-1.0);
+  std::uniform_real_distribution<double> angle_dist(0.0, two_pi);
+  std::uniform_real_distribution<double> disp_dist(-1.0, 1.0);
+
+  double yaw   = angle_dist(rng);   // rotation about Z
+  double pitch = angle_dist(rng);   // rotation about Y
+  double roll  = angle_dist(rng);   // rotation about X
+
+  // R_z(yaw)
+  Eigen::Matrix3d Rz;
+  Rz << std::cos(yaw), -std::sin(yaw), 0.0,
+        std::sin(yaw),  std::cos(yaw), 0.0,
+        0.0,            0.0,           1.0;
+
+  // R_y(pitch)
+  Eigen::Matrix3d Ry;
+  Ry <<  std::cos(pitch), 0.0, std::sin(pitch),
+         0.0,             1.0, 0.0,
+        -std::sin(pitch), 0.0, std::cos(pitch);
+
+  // R_x(roll)
+  Eigen::Matrix3d Rx;
+  Rx << 1.0, 0.0,           0.0,
+        0.0, std::cos(roll), -std::sin(roll),
+        0.0, std::sin(roll),  std::cos(roll);
+
+
+  // Convention: R = R_z(yaw) * R_y(pitch) * R_x(roll)
+  Eigen::Matrix3d R = Rz * Ry * Rx;
+  
+  // Random displacement d' in [-1, 1]^3
+  Eigen::Vector3d d;
+  d << disp_dist(rng),
+       disp_dist(rng),
+       disp_dist(rng);
+
+  // Apply transform: x' = R' * x + d'
+  Eigen::Vector3d x_prime = R * x + d;
+
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Random yaw/pitch/roll = [%.3f, %.3f, %.3f] rad",
+    yaw, pitch, roll);
+
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Random displacement = [%.3f, %.3f, %.3f] m",
+    d.x(), d.y(), d.z());
+
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Transformed solution x' = [%.3f, %.3f, %.3f]",
+    x_prime.x(), x_prime.y(), x_prime.z());
+
+
+  // ----- Fill response -----
   // x_transformed
   response->x_transformed.x = x_prime.x();
   response->x_transformed.y = x_prime.y();
@@ -156,8 +216,7 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
 
   RCLCPP_INFO(
     this->get_logger(),
-    "Sent placeholder response x' = [%.3f, %.3f, %.3f].",
-    x_prime.x(), x_prime.y(), x_prime.z());
+    "Sent response with x', R' and d'.");
 }
 
 int main(int argc, char ** argv)
