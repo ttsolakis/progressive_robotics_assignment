@@ -16,6 +16,9 @@ LinearAlgebraClientNode::LinearAlgebraClientNode(const rclcpp::NodeOptions & opt
 
   client_ = this->create_client<SolveLS>("solve_least_squares");
 
+  solution_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>(
+    "least_squares_solution", 10);
+
   // Figure out default path to the YAML in this package
   std::string default_path;
   try {
@@ -156,14 +159,52 @@ void LinearAlgebraClientNode::send_request_once()
     [this](rclcpp::Client<SolveLS>::SharedFuture future_response)
     {
       auto resp = future_response.get();
-      const auto & x_prime = resp->x_transformed;
+      const auto & x_prime_msg = resp->x_transformed;
 
       RCLCPP_INFO(
         this->get_logger(),
         "Received response from server: x' = [%.3f, %.3f, %.3f]",
-        x_prime.x, x_prime.y, x_prime.z);
+        x_prime_msg.x, x_prime_msg.y, x_prime_msg.z);
 
-      // ⚠️ Next step: use R' and d' to recover x and publish it.
+      // ---- Rebuild R' ----
+      if (resp->r_rows.size() != 3) {
+        RCLCPP_ERROR(
+          this->get_logger(),
+          "Response r_rows has size %zu, expected 3.",
+          resp->r_rows.size());
+        return;
+      }
+
+      Eigen::Matrix3d R;
+      for (int i = 0; i < 3; ++i) {
+        R(i, 0) = resp->r_rows[i].x;
+        R(i, 1) = resp->r_rows[i].y;
+        R(i, 2) = resp->r_rows[i].z;
+      }
+
+      // ---- Rebuild d' and x' ----
+      Eigen::Vector3d d(resp->d.x, resp->d.y, resp->d.z);
+      Eigen::Vector3d x_prime(x_prime_msg.x, x_prime_msg.y, x_prime_msg.z);
+
+      // Inverse transform: x = R'^T (x' - d')
+      Eigen::Vector3d x = R.transpose() * (x_prime - d);
+
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Recovered x = [%.3f, %.3f, %.3f]",
+        x.x(), x.y(), x.z());
+
+      // Publish x
+      geometry_msgs::msg::Vector3 x_msg;
+      x_msg.x = x.x();
+      x_msg.y = x.y();
+      x_msg.z = x.z();
+      solution_pub_->publish(x_msg);
+
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Published x to topic 'least_squares_solution'.");
+
     };
 
   (void)client_->async_send_request(request, response_callback);

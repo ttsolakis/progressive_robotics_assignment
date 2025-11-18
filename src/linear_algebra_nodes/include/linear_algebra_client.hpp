@@ -3,6 +3,7 @@
 #include <string>
 #include <Eigen/Dense>
 #include <rclcpp/rclcpp.hpp>
+#include <geometry_msgs/msg/vector3.hpp>
 #include "linear_algebra_service/srv/solve_least_squares.hpp"
 
 
@@ -28,6 +29,7 @@ public:
 
   rclcpp::Client<SolveLS>::SharedPtr client_;
   rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr solution_pub_;
 
   // Stored data from YAML
   Eigen::MatrixXd A_;
