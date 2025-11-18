@@ -4,8 +4,8 @@
 # a_rows: M rows of the matrix A (M x 3), each as a Vector3 (a_i1, a_i2, a_i3)
 geometry_msgs/Vector3[] a_rows
 
-# b: 3D vector in R^3
-geometry_msgs/Vector3 b
+# b: vector in R^M (same length as a_rows)
+float64[] b
 
 ---
 # Response:

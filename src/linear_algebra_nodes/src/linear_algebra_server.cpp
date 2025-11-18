@@ -21,7 +21,28 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
 {
   // Convert A_rows and b into Eigen types
   const std::size_t M = request->a_rows.size();
+  const int n = 3;  // number of columns of A and dimension of x
 
+  // Sanity check: need at least as many rows as columns
+  if (M < static_cast<std::size_t>(n)) {
+    RCLCPP_ERROR(
+      this->get_logger(),
+      "Received A with M = %zu < n = %d. Need at least as many rows as columns.",
+      M, n);
+
+    return;
+  }
+
+  // Sanity check: b size must match A rows
+  if (request->b.size() != M) {
+    RCLCPP_ERROR(
+      this->get_logger(),
+      "Received b with size %zu, but A has %zu rows. These must match.",
+      request->b.size(), M);
+    return;
+  }
+
+  // Build A (M x 3)
   Eigen::MatrixXd A = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(M), 3);
   for (std::size_t i = 0; i < M; ++i) {
     const auto & row = request->a_rows[i];
@@ -30,17 +51,83 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
     A(static_cast<Eigen::Index>(i), 2) = row.z;
   }
 
-  Eigen::Vector3d b;
-  b << request->b.x, request->b.y, request->b.z;
+  // Build b (M x 1)
+  Eigen::VectorXd b(static_cast<Eigen::Index>(M));
+  for (std::size_t i = 0; i < M; ++i) {
+    b(static_cast<Eigen::Index>(i)) = request->b[i];
+  }
 
   RCLCPP_INFO(
     this->get_logger(),
-    "Received request with A (%zu x 3) and b = [%.3f, %.3f, %.3f]",
-    M, b.x(), b.y(), b.z());
+    "Received request with A (%zu x 3) and b of size %zu.",
+    M, request->b.size());
 
-  // ------------------------------------------------------------------
-  // TODO: IMPLEMENT CORE MATH HERE
-  //
+  // Rank check using SVD
+  Eigen::JacobiSVD<Eigen::MatrixXd> svd(A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+  const Eigen::VectorXd sing = svd.singularValues();
+
+  const double tol = 1e-7 * std::max(A.rows(), A.cols()) * sing(0);
+  int rank = 0;
+  for (int i = 0; i < sing.size(); ++i) {
+    if (sing(i) > tol) {
+      ++rank;
+    }
+  }
+
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Rank(A) = %d (n = %d)", rank, n);
+
+  // Compute least-squares solution with Tikhonov regularization if needed
+  Eigen::Vector3d x;
+
+  if (rank == n) {
+    // -----------------------------------------
+    // Full-rank: plain least-squares solution
+    // x = arg min ||Ax - b||^2
+    // -----------------------------------------
+    RCLCPP_INFO(this->get_logger(),
+                "A is full rank. Using plain least-squares solution.");
+    x = A.colPivHouseholderQr().solve(b);
+  } else {
+    // -----------------------------------------
+    // Rank-deficient: Tikhonov regularization
+    //
+    //   min ||Ax - b||^2 + delta^2 ||x - c||^2
+    //
+    // Implemented as augmented LS:
+    //   A_reg = [ A      ]  (M+n x n)
+    //           [ δ I_n ]
+    //   b_reg = [ b      ]  (M+n)
+    //           [ δ c    ]
+    //
+    // and solve A_reg x ≈ b_reg with QR.
+    // -----------------------------------------
+    RCLCPP_WARN(
+      this->get_logger(),
+      "A is rank-deficient (rank = %d < %d). Using Tikhonov regularization.", rank, n);
+
+    const double delta = 1e-2;  // TODO: expose this as parameter later
+    Eigen::Vector3d c;       // TODO: expose this as parameter later
+    c << 1.0, 1.0, 1.0;
+
+    // define augmented regularization matrices:
+    Eigen::MatrixXd A_reg(A.rows() + n, n);
+    Eigen::VectorXd b_reg(b.size() + n);
+    // Top part: original system
+    A_reg.topRows(A.rows()) = A;
+    b_reg.head(b.size())    = b;
+    // Bottom part: δ I and δ c
+    A_reg.bottomRows(n) = delta * Eigen::MatrixXd::Identity(n, n);
+    b_reg.tail(n)       = delta * c;
+
+    x = A_reg.colPivHouseholderQr().solve(b_reg);
+  }
+
+  RCLCPP_INFO(
+    this->get_logger(),
+        "Computed least-squares solution x = [%.3f, %.3f, %.3f]",
+        x.x(), x.y(), x.z());
 
   // Placeholder: x' = [0, 0, 0], R' = I, d' = [0, 0, 0]
   Eigen::Vector3d x_prime = Eigen::Vector3d::Zero();

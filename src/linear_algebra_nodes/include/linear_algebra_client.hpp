@@ -17,15 +17,21 @@ public:
     struct LeastSquaresInput
     {
         Eigen::MatrixXd A;    // M x 3
-        Eigen::Vector3d b;    // 3 x 1
+        Eigen::VectorXd b;    // M x 1
     };
 
   LeastSquaresInput load_least_squares_input(const std::string & path);
   void log_least_squares_input(const LeastSquaresInput & input);
 
+  // Send request (called once via timer)
+  void send_request_once();
+
   rclcpp::Client<SolveLS>::SharedPtr client_;
+  rclcpp::TimerBase::SharedPtr timer_;
 
   // Stored data from YAML
   Eigen::MatrixXd A_;
-  Eigen::Vector3d b_;
+  Eigen::VectorXd b_;
+
+  bool request_sent_{false};
 };

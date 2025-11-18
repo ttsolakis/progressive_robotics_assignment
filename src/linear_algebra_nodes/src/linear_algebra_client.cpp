@@ -1,10 +1,13 @@
 #include "linear_algebra_client.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <yaml-cpp/yaml.h>
+#include <geometry_msgs/msg/vector3.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <chrono>
 
 using SolveLS = linear_algebra_service::srv::SolveLeastSquares;
+using namespace std::chrono_literals;
 
 LinearAlgebraClientNode::LinearAlgebraClientNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("linear_algebra_client", options)
@@ -43,6 +46,11 @@ LinearAlgebraClientNode::LinearAlgebraClientNode(const rclcpp::NodeOptions & opt
     throw;
   }
 
+  // Timer: once spinning, try to send the request
+  timer_ = this->create_wall_timer(
+    500ms,
+    std::bind(&LinearAlgebraClientNode::send_request_once, this));
+
 }
 
 LinearAlgebraClientNode::LeastSquaresInput
@@ -58,6 +66,7 @@ LinearAlgebraClientNode::load_least_squares_input(const std::string & path)
     throw std::runtime_error("YAML file is missing key 'b'");
   }
 
+  // ---- A: M x 3 ----
   YAML::Node A_node = root["A"];
   const std::size_t M = A_node.size();
   if (M < 3) {
@@ -77,13 +86,19 @@ LinearAlgebraClientNode::load_least_squares_input(const std::string & path)
     }
   }
 
+  // ---- b: M x 1 ----
   YAML::Node b_node = root["b"];
-  if (!b_node || b_node.size() != 3) {
-    throw std::runtime_error("Vector b must be a list of 3 numbers");
+  if (!b_node || !b_node.IsSequence()) {
+    throw std::runtime_error("Vector b must be a sequence (YAML list)");
   }
 
-  for (int j = 0; j < 3; ++j) {
-    result.b(j) = b_node[j].as<double>();
+  if (b_node.size() != M) {
+    throw std::runtime_error("Vector b must have size M to match the number of rows of A");
+  }
+
+  result.b.resize(static_cast<Eigen::Index>(M));
+  for (std::size_t i = 0; i < M; ++i) {
+    result.b(static_cast<Eigen::Index>(i)) = b_node[i].as<double>();
   }
 
   return result;
@@ -94,8 +109,65 @@ void LinearAlgebraClientNode::log_least_squares_input(const LeastSquaresInput & 
   std::ostringstream oss;
   oss << "Loaded A (" << input.A.rows() << " x " << input.A.cols() << "):\n"
       << input.A << "\n";
-  oss << "Loaded b: [ " << input.b.transpose() << " ]";
+  oss << "Loaded b (size " << input.b.size() << "): [ "
+      << input.b.transpose() << " ]";
   RCLCPP_INFO_STREAM(this->get_logger(), oss.str());
+}
+
+void LinearAlgebraClientNode::send_request_once()
+{
+  if (request_sent_) {
+    return;  // only send one request
+  }
+
+  if (!client_->wait_for_service(0s)) {
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), *this->get_clock(), 2000,
+      "Service 'solve_least_squares' not available yet...");
+    return;
+  }
+
+  auto request = std::make_shared<SolveLS::Request>();
+
+  // Fill A_rows from A_ (M x 3)
+  const auto M = static_cast<std::size_t>(A_.rows());
+  request->a_rows.resize(M);
+  for (std::size_t i = 0; i < M; ++i) {
+    geometry_msgs::msg::Vector3 row;
+    row.x = A_(static_cast<Eigen::Index>(i), 0);
+    row.y = A_(static_cast<Eigen::Index>(i), 1);
+    row.z = A_(static_cast<Eigen::Index>(i), 2);
+    request->a_rows[i] = row;
+  }
+
+  // Fill b (M x 1) into float64[]
+  const auto Mb = static_cast<std::size_t>(b_.size());
+  request->b.resize(Mb);
+  for (std::size_t i = 0; i < Mb; ++i) {
+    request->b[i] = b_(static_cast<Eigen::Index>(i));
+  }
+
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Sending SolveLeastSquares request with A (%ld x 3) and b size %ld.",
+    A_.rows(), b_.size());
+
+  auto response_callback =
+    [this](rclcpp::Client<SolveLS>::SharedFuture future_response)
+    {
+      auto resp = future_response.get();
+      const auto & x_prime = resp->x_transformed;
+
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Received response from server: x' = [%.3f, %.3f, %.3f]",
+        x_prime.x, x_prime.y, x_prime.z);
+
+      // ⚠️ Next step: use R' and d' to recover x and publish it.
+    };
+
+  (void)client_->async_send_request(request, response_callback);
+  request_sent_ = true;
 }
 
 int main(int argc, char ** argv)
