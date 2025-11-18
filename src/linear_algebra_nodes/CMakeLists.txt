@@ -12,6 +12,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(linear_algebra_service REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(yaml-cpp REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 
 include_directories(
   include
@@ -28,6 +29,7 @@ ament_target_dependencies(linear_algebra_client
   geometry_msgs
   linear_algebra_service
   yaml-cpp
+  ament_index_cpp
 )
 
 target_include_directories(linear_algebra_client PRIVATE
