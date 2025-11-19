@@ -360,6 +360,58 @@ ros2 service list | grep solve_least_squares
 ros2 service type /solve_least_squares
 ```
 
+## Step 3 – URDF Visualization and Robot State Control
+
+For Step 3 (URDF visualization and robot state control), this workspace
+uses the official **Universal Robots ROS 2 description** as a **git submodule**.
+
+The submodule is added under:
+
+```text
+src/ur20_description
+```
+
+which points to:
+
+```text
+https://github.com/UniversalRobots/Universal_Robots_ROS2_Description.git
+```
+
+This repository contains the `ur_description` ROS 2 package, including
+URDFs and meshes for the **UR20** (and other UR robots).
+
+### 3.1 Cloning this repository with the UR20 submodule
+
+To clone this assignment *together with* the UR20 description, use:
+
+```bash
+git clone --recurse-submodules <your-fork-or-clone-url>.git progressive_robotics_assignment
+cd progressive_robotics_assignment
+```
+
+If you have already cloned the repository **without** submodules, you
+can fetch the UR20 description afterward with:
+
+```bash
+cd progressive_robotics_assignment
+git submodule update --init --recursive
+```
+
+After this, you should see:
+
+```bash
+ls src
+# linear_algebra_nodes  linear_algebra_service  ur20_description
+```
+
+Inside the Docker container, `colcon` will automatically detect and
+build the `ur_description` package from the `ur20_description` submodule
+as part of the workspace.
+
+> In Step 3, the `ur_description` package will be used by the `ur20_display`
+> package and the launch file to load the UR20 URDF, attach a simple
+> box-shaped gripper link, and visualize the robot in RViz.
+
 ---
 
 ## Notes on AI Assistance
