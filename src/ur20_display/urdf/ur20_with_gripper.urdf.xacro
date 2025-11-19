@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<robot name="ur20_with_gripper" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Include the official UR description macros -->
+  <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro"/>
+
+  <!-- Instantiate a UR20 robot -->
+  <xacro:ur_robot
+      ur_type="ur20"
+      prefix=""
+      joint_limited="true"
+      safety_limits="true"
+      safety_pos_margin="0.15"
+      safety_k_position="20"
+      kinematics_params_file="$(find ur_description)/config/ur20/default_kinematics.yaml"
+      physical_params_file="$(find ur_description)/config/ur20/physical_parameters.yaml"
+      visual_params_file="$(find ur_description)/config/ur20/visual_parameters.yaml"
+      joint_limits_params_file="$(find ur_description)/config/ur20/joint_limits.yaml"
+  />
+
+  <!-- Fixed joint from flange frame (tool0) to gripper_link -->
+  <joint name="gripper_fixed_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="tool0"/>
+    <child link="gripper_link"/>
+  </joint>
+
+  <!-- Gripper link: box 0.3 x 0.4 x 0.2 -->
+  <link name="gripper_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.3 0.4 0.2"/>
+      </geometry>
+      <material name="gripper_blue">
+        <color rgba="0.1 0.1 0.8 1.0"/>
+      </material>
+    </visual>
+
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.3 0.4 0.2"/>
+      </geometry>
+    </collision>
+  </link>
+
+</robot>
