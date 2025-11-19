@@ -27,6 +27,32 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
+# === Executable node ===
+add_executable(ur20_state_publisher
+  src/ur20_state_publisher.cpp
+)
+
+target_include_directories(ur20_state_publisher
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+
+ament_target_dependencies(ur20_state_publisher
+  rclcpp
+  sensor_msgs
+  tf2
+  tf2_ros
+  tf2_eigen
+  rviz_visual_tools
+)
+
+# Install the node
+install(
+  TARGETS ur20_state_publisher
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 # Install URDF/xacro files
 install(
   DIRECTORY urdf
