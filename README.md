@@ -324,8 +324,6 @@ Inside the container:
 cd /ros2_ws
 source /opt/ros/humble/setup.bash
 source install/local_setup.bash
-export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
-export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
 
 ros2 run linear_algebra_nodes linear_algebra_server
 ```
@@ -347,8 +345,6 @@ Inside the container:
 cd /ros2_ws
 source /opt/ros/humble/setup.bash
 source install/local_setup.bash
-export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
-export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
 
 ros2 run linear_algebra_nodes linear_algebra_client
 ```
@@ -584,7 +580,24 @@ it in this README.
 
 ### 3.6 Building and running Step 3
 
-#### 1. Build (inside the Docker container)
+#### 1. GUI from inside Docker
+
+To allow RViz (running in the container) to display on your host, you
+need to enable GUI/X11 forwarding for Docker (Linux host). The
+`docker-compose.yml` file is configured for this; typically you will:
+
+- Ensure your host `DISPLAY` variable is set.
+- Allow local Docker containers to connect to your X server, e.g.:
+
+  ```bash
+  xhost +local:docker
+  ```
+
+For more details and platform-specific instructions, see the ROS Docker
+GUI tutorial (linked in the assignment statement).
+
+
+#### 2. Build (inside the Docker container)
 
 If you have already built the workspace for Step 2, you can simply
 rebuild to include the new UR packages:
@@ -592,17 +605,25 @@ rebuild to include the new UR packages:
 ```bash
 docker exec -it ros2_humble_dev bash
 
-cd /ros2_ws
-source /opt/ros/humble/setup.bash
+# Optional: clean previous builds
+rm -rf build install log
 
 # Build everything, including ur20_description and ur20_display
 colcon build --merge-install
 
+source /opt/ros/humble/setup.bash
 source install/local_setup.bash
+```
+
+If, for any reason, the packages are not visible yet to `ros2`, you can
+ensure the overlay is on the prefix path explicitly:
+
+```bash
 export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
 export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
 ```
-#### 2. Run the UR20 visualization
+
+#### 3. Run the UR20 visualization
 
 From a shell inside the container:
 
@@ -610,9 +631,6 @@ From a shell inside the container:
 cd /ros2_ws
 source /opt/ros/humble/setup.bash
 source install/local_setup.bash
-export AMENT_PREFIX_PATH=/ros2_ws/install:$AMENT_PREFIX_PATH
-export CMAKE_PREFIX_PATH=/ros2_ws/install:$CMAKE_PREFIX_PATH
-
 ros2 launch ur20_display ur20_display.launch.py
 ```
 
@@ -629,23 +647,7 @@ You should see in RViz:
 - The UR20 robot model with a box gripper attached at the flange.
 - The TF tree for the robot.
 - An axis frame and text label associated with the gripper pose.
-
-#### 3. GUI from inside Docker
-
-To allow RViz (running in the container) to display on your host, you
-need to enable GUI/X11 forwarding for Docker (Linux host). The
-`docker-compose.yml` file is configured for this; typically you will:
-
-- Ensure your host `DISPLAY` variable is set.
-- Allow local Docker containers to connect to your X server, e.g.:
-
-  ```bash
-  xhost +local:docker
-  ```
-
-For more details and platform-specific instructions, see the ROS Docker
-GUI tutorial (linked in the assignment statement).
-
+- Bonus 1: The robot follows a periodic joint-space trajectory between the initial configuration and a random goal configuration, resulting in a smooth end-effector motion.
 ---
 
 ## Notes on AI Assistance

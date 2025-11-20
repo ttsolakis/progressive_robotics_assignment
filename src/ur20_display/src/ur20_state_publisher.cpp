@@ -2,6 +2,9 @@
 #include <string>
 #include <vector>
 #include <chrono>
+#include <random>
+#include <cmath>
+#include <sstream>
 
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -48,13 +51,45 @@ public:
       joint_positions_.resize(6, 0.0);
     }
 
+    // --- Bonus 1: create random goal joint configuration ---
+    const std::size_t n_joints = joint_positions_.size();
+    goal_positions_.resize(n_joints);
+
+    // Random offsets in [-pi/4, pi/4] around the initial configuration
+    std::mt19937 rng(std::random_device{}());
+    const double pi = 3.14159265358979323846;
+    std::uniform_real_distribution<double> dist(-pi / 4.0, pi / 4.0);
+
+    for (std::size_t i = 0; i < n_joints; ++i) {
+      goal_positions_[i] = joint_positions_[i] + dist(rng);
+    }
+
+    RCLCPP_INFO(this->get_logger(), "Created random goal joint configuration:");
+    {
+      std::ostringstream oss;
+      oss << "q0 = [ ";
+      for (double q : joint_positions_) {
+        oss << q << " ";
+      }
+      oss << "], q_goal = [ ";
+      for (double qg : goal_positions_) {
+        oss << qg << " ";
+      }
+      oss << "]";
+      RCLCPP_INFO_STREAM(this->get_logger(), oss.str());
+    }
+
+    // Compute total steps for 1.5 periods
+    steps_total_ = static_cast<std::size_t>((periods_total_ * T_period_) / dt_seconds_);
+    trajectory_initialized_ = true;
+
     // Publisher for joint states
     joint_pub_ = this->create_publisher<sensor_msgs::msg::JointState>(
       "joint_states", rclcpp::QoS(10));
 
     // Periodic timer: publish joint states and do TF checks
     timer_ = this->create_wall_timer(
-      50ms,  // 20 Hz
+      std::chrono::duration<double>(dt_seconds_),
       std::bind(&Ur20DisplayNode::timer_callback, this));
   }
 
@@ -98,7 +133,44 @@ private:
       "wrist_3_joint"
     };
 
-    msg.position = joint_positions_;
+    const std::size_t n_joints = joint_positions_.size();
+    msg.position.resize(n_joints);
+
+    // --- Bonus 1: periodic trajectory for 1.5 periods ---
+    if (trajectory_initialized_ && !trajectory_finished_) {
+      // Current time along the trajectory
+      double t = step_idx_ * dt_seconds_;
+      const double pi = 3.14159265358979323846;
+      double phase = 2.0 * pi * t / T_period_;  // sinusoid with period T_period_
+
+      for (std::size_t i = 0; i < n_joints; ++i) {
+        double q0  = joint_positions_[i];
+        double qg  = goal_positions_[i];
+        double mid = 0.5 * (q0 + qg);
+        double amp = 0.5 * (qg - q0);
+
+        // Periodic trajectory between q0 and qg:
+        // q_i(t) = mid + amp * sin(phase)
+        msg.position[i] = mid + amp * std::sin(phase);
+      }
+
+      ++step_idx_;
+      if (step_idx_ >= steps_total_) {
+        trajectory_finished_ = true;
+        RCLCPP_INFO(this->get_logger(),
+                    "Completed %.1f periods of the trajectory.", periods_total_);
+      }
+
+    } else if (trajectory_initialized_ && trajectory_finished_) {
+      // After 1.5 periods, hold the goal configuration
+      for (std::size_t i = 0; i < n_joints; ++i) {
+        msg.position[i] = goal_positions_[i];
+      }
+
+    } else {
+      // Fallback: static initial configuration
+      msg.position = joint_positions_;
+    }
 
     joint_pub_->publish(msg);
   }
@@ -170,6 +242,19 @@ private:
 
   // Joint configuration from parameters
   std::vector<double> joint_positions_;
+
+  // --- Bonus 1: trajectory-related members ---
+  std::vector<double> goal_positions_;    // random goal configuration
+
+  bool trajectory_initialized_ = false;
+  bool trajectory_finished_    = false;
+
+  double T_period_      = 4.0;    // seconds per period
+  double periods_total_ = 1.5;    // total periods to generate
+  double dt_seconds_    = 0.05;   // timer period = 50 ms
+
+  std::size_t step_idx_    = 0;
+  std::size_t steps_total_ = 0;
 };
 
 int main(int argc, char ** argv)
