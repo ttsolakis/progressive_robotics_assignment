@@ -131,9 +131,12 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
       this->get_logger(),
       "A is rank-deficient (rank = %d < %d). Using Tikhonov regularization.", rank, n);
 
-    const double delta = 1e-2;  // TODO: expose this as parameter later
     Eigen::Vector3d c;       // TODO: expose this as parameter later
     c << 1.0, 1.0, 1.0;
+
+    Eigen::Vector3d deltas;
+    deltas << 1e-2, 1e-2, 1e-2;
+    Eigen::Matrix3d Delta = deltas.asDiagonal();
 
     // define augmented regularization matrices:
     Eigen::MatrixXd A_reg(A.rows() + n, n);
@@ -142,8 +145,8 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
     A_reg.topRows(A.rows()) = A;
     b_reg.head(b.size())    = b;
     // Bottom part: δ I and δ c
-    A_reg.bottomRows(n) = delta * Eigen::MatrixXd::Identity(n, n);
-    b_reg.tail(n)       = delta * c;
+    A_reg.bottomRows(n) = Delta;
+    b_reg.tail(n)       = Delta * c;
 
     x = A_reg.colPivHouseholderQr().solve(b_reg);
   }

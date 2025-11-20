@@ -20,26 +20,30 @@ LinearAlgebraClientNode::LinearAlgebraClientNode(const rclcpp::NodeOptions & opt
     "least_squares_solution", 10);
 
   // Figure out default path to the YAML in this package
-  std::string default_path;
+  std::string default_path = "/ros2_ws/src/linear_algebra_nodes/config/least_squares_input.yaml";
+
   try {
     auto share_dir = ament_index_cpp::get_package_share_directory("linear_algebra_nodes");
-    default_path = share_dir + "/config/least_squares_input.yaml";
+    RCLCPP_INFO(
+      this->get_logger(),
+      "Package share directory is: %s (default YAML: %s)",
+      share_dir.c_str(), default_path.c_str());
   } catch (const std::exception & e) {
     RCLCPP_WARN(
       this->get_logger(),
-      "Could not get package share directory: %s. Falling back to relative path.",
-      e.what());
-    default_path = "least_squares_input.yaml";
+      "Could not get package share directory: %s. Using src path: %s",
+      e.what(), default_path.c_str());
   }
 
-  // Allow overriding via a parameter
+  // Declare a 'config_file' parameter with this default
+  std::string config_file;
   this->declare_parameter<std::string>("config_file", default_path);
-  std::string config_path = this->get_parameter("config_file").as_string();
+  this->get_parameter("config_file", config_file);
 
-  RCLCPP_INFO(this->get_logger(), "Loading least-squares input from: %s", config_path.c_str());
+  RCLCPP_INFO(this->get_logger(), "Loading least-squares input from: %s", config_file.c_str());
 
   try {
-    auto input = load_least_squares_input(config_path);
+    auto input = load_least_squares_input(config_file);
     A_ = input.A;
     b_ = input.b;
     log_least_squares_input(input);
