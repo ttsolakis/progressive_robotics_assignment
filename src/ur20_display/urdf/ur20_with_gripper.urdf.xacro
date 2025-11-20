@@ -1,22 +1,29 @@
 <?xml version="1.0"?>
-<robot name="ur20_with_gripper" xmlns:xacro="http://www.ros.org/wiki/xacro">
+<robot name="ur20_with_gripper" xmlns:xacro="http://wiki.ros.org/xacro">
 
   <!-- Include the official UR description macros -->
-  <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro"/>
+  <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro" />
+
+  <!-- Root link required by URDF (parent of base_joint) -->
+  <link name="world"/>
 
   <!-- Instantiate a UR20 robot -->
   <xacro:ur_robot
-      ur_type="ur20"
-      prefix=""
-      joint_limited="true"
+      name="ur20"
+      tf_prefix=""
+      parent="world"
+      joint_limits_parameters_file="$(find ur_description)/config/ur20/joint_limits.yaml"
+      kinematics_parameters_file="$(find ur_description)/config/ur20/default_kinematics.yaml"
+      physical_parameters_file="$(find ur_description)/config/ur20/physical_parameters.yaml"
+      visual_parameters_file="$(find ur_description)/config/ur20/visual_parameters.yaml"
       safety_limits="true"
       safety_pos_margin="0.15"
       safety_k_position="20"
-      kinematics_params_file="$(find ur_description)/config/ur20/default_kinematics.yaml"
-      physical_params_file="$(find ur_description)/config/ur20/physical_parameters.yaml"
-      visual_params_file="$(find ur_description)/config/ur20/visual_parameters.yaml"
-      joint_limits_params_file="$(find ur_description)/config/ur20/joint_limits.yaml"
-  />
+      force_abs_paths="false">
+
+    <!-- This satisfies the *origin parameter of the macro -->
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </xacro:ur_robot>
 
   <!-- Fixed joint from flange frame (tool0) to gripper_link -->
   <joint name="gripper_fixed_joint" type="fixed">

@@ -106,11 +106,11 @@ private:
   void update_and_visualize_tf()
   {
     // TF frames:
-    // - elbow link: "elbow_link" (from UR description)
+    // - elbow link: "forearm_link" (from UR description)
     // - gripper link: "gripper_link" (we added it)
     // - world frame: "world" (we'll define world->base_link in the launch file)
     const std::string world_frame   = "world";
-    const std::string elbow_frame   = "elbow_link";
+    const std::string elbow_frame   = "forearm_link";
     const std::string gripper_frame = "gripper_link";
 
     geometry_msgs::msg::TransformStamped tf_elbow_gripper;

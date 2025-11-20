@@ -9,4 +9,8 @@ services:
     # Mount the local src directory into the ROS 2 workspace in the container
     volumes:
       - ./src:/ros2_ws/src
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
 
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
