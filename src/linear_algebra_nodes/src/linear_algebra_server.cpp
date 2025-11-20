@@ -120,22 +120,39 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
     //   min ||Ax - b||^2 + delta^2 ||x - c||^2
     //
     // Implemented as augmented LS:
-    //   A_reg = [ A      ]  (M+n x n)
-    //           [ δ I_n ]
-    //   b_reg = [ b      ]  (M+n)
-    //           [ δ c    ]
+    //   A_reg = [ A   ]  (M+n x n)
+    //           [ Δ   ]
+    //   b_reg = [ b   ]  (M+n)
+    //           [ Δ c ]
     //
     // and solve A_reg x ≈ b_reg with QR.
     // -----------------------------------------
     RCLCPP_WARN(
       this->get_logger(),
-      "A is rank-deficient (rank = %d < %d). Using Tikhonov regularization.", rank, n);
+      "A is rank-deficient (rank = %d < %d). Using Tikhonov regularization (regression towards zero vector).", rank, n);
 
-    Eigen::Vector3d c;       // TODO: expose this as parameter later
-    c << 1.0, 1.0, 1.0;
+    Eigen::Vector3d c;       // Simple ridge regression towards zero vector
+    c << 0.0, 0.0, 0.0;
+
+    // Adaptive Tikhonov regularization weights:
+    // delta_i = delta_bar * exp(-alpha * sing(i))
+    const double delta_bar = 1;  // max regularization weight
+    const double alpha     = 10.0;   // controls how fast delta_i decays with sigma_i
 
     Eigen::Vector3d deltas;
-    deltas << 1e-2, 1e-2, 1e-2;
+    for (int i = 0; i < n; ++i) {
+      double sigma_i = 0.0;
+      if (i < sing.size()) {
+        sigma_i = sing(i);
+      }
+      deltas(i) = delta_bar * std::exp(-alpha * sigma_i);
+    }
+
+    RCLCPP_INFO(
+      this->get_logger(),
+      "Adaptive Tikhonov deltas: [%.3e, %.3e, %.3e]",
+      deltas(0), deltas(1), deltas(2));
+
     Eigen::Matrix3d Delta = deltas.asDiagonal();
 
     // define augmented regularization matrices:
@@ -144,7 +161,7 @@ void LinearAlgebraServerNode::handle_request(const SolveLS::Request::SharedPtr r
     // Top part: original system
     A_reg.topRows(A.rows()) = A;
     b_reg.head(b.size())    = b;
-    // Bottom part: δ I and δ c
+    // Bottom part: Δ and Δ c
     A_reg.bottomRows(n) = Delta;
     b_reg.tail(n)       = Delta * c;
 

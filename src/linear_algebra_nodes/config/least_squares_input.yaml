@@ -1,6 +1,6 @@
 # Least-squares input for the linear_algebra_client node.
 # A is an Mx3 matrix, stored as a list of row vectors.
-# b is a 3D vector.
+# b is a MX1 vector.
 
 A:
   - [1.0, 0.0, 0.0]

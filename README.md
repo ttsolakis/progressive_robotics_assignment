@@ -193,18 +193,43 @@ This encodes an overdetermined system:
    - Constructs `A` (M×3) and `b` (M×1) from the request.
    - Checks that `M >= 3` and that `b.size() == M`.
    - Computes the rank of `A` using SVD.
-   - If `rank(A) == 3`:
+  - If `rank(A) == 3`:
      - Solves the **plain least-squares problem**:
 
-       \[ \min_x \; \|A x - b\|_2^2 \]
+       \[
+       \min_x \; \|A x - b\|_2^2
+       \]
 
    - If `rank(A) < 3`:
-     - Uses **Tikhonov regularization**:
+     - Uses **Tikhonov regularization** with an adaptive diagonal matrix \(\Delta\):
 
-       \[ \min_x \; \|A x - b\|_2^2 + \delta^2 \|x - c\|_2^2, \]
+       \[
+       \min_x \; \|A x - b\|_2^2 + \|\Delta (x - c)\|_2^2,
+       \]
 
-       implemented as an augmented least-squares system.
-       (delta, c are now hardcoded: TODO: make delta adaptive, c user parameter)
+       where:
+       - \(\Delta = \mathrm{diag}(\delta_1, \delta_2, \delta_3)\),
+       - each \(\delta_i\) is computed from the singular values \(\sigma_i\) of \(A\) as
+         \(\delta_i = \bar{\delta} \, e^{-\alpha \sigma_i}\),
+       - \(c = 0\) (simple ridge regression towards the zero vector; can be user-defined later).
+
+       This is implemented as an augmented least-squares system:
+
+       \[
+       A_{\text{reg}} =
+       \begin{bmatrix}
+       A \\
+       \Delta
+       \end{bmatrix},
+       \qquad
+       b_{\text{reg}} =
+       \begin{bmatrix}
+       b \\
+       \Delta c
+       \end{bmatrix},
+       \]
+
+       and the server solves \(A_{\text{reg}} x \approx b_{\text{reg}}\) using QR.
 
 2. From the solution \(x\), the server then:
 
