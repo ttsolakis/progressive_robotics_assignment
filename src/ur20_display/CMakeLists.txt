@@ -14,6 +14,9 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_eigen REQUIRED)
 find_package(rviz_visual_tools REQUIRED)
 find_package(urdf REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(trajectory_msgs REQUIRED)
+
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -45,6 +48,8 @@ ament_target_dependencies(ur20_state_publisher
   tf2_ros
   tf2_eigen
   rviz_visual_tools
+  geometry_msgs
+  trajectory_msgs
 )
 
 # Install the node

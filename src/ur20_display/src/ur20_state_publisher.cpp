@@ -18,6 +18,11 @@
 
 #include <Eigen/Geometry>
 
+// --- Bonus 2: trajectory message types ---
+#include <trajectory_msgs/msg/joint_trajectory.hpp>
+#include <trajectory_msgs/msg/joint_trajectory_point.hpp>
+#include <builtin_interfaces/msg/duration.hpp>
+
 using namespace std::chrono_literals;
 
 class Ur20DisplayNode : public rclcpp::Node
@@ -83,6 +88,53 @@ public:
     steps_total_ = static_cast<std::size_t>((periods_total_ * T_period_) / dt_seconds_);
     trajectory_initialized_ = true;
 
+    // --- Bonus 2: precompute full joint-space trajectory and create publisher ---
+    traj_pub_ = this->create_publisher<trajectory_msgs::msg::JointTrajectory>(
+      "ur20_trajectory",
+      rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local());
+
+    traj_msg_.header.frame_id = "world";
+    traj_msg_.joint_names = {
+      "shoulder_pan_joint",
+      "shoulder_lift_joint",
+      "elbow_joint",
+      "wrist_1_joint",
+      "wrist_2_joint",
+      "wrist_3_joint"
+    };
+
+    traj_msg_.points.resize(steps_total_);
+
+    for (std::size_t k = 0; k < steps_total_; ++k) {
+      double t = static_cast<double>(k) * dt_seconds_;
+      const double pi_local = 3.14159265358979323846;
+      double phase = 2.0 * pi_local * t / T_period_;  // same period as in publish_joint_state()
+
+      trajectory_msgs::msg::JointTrajectoryPoint point;
+      point.positions.resize(n_joints);
+
+      for (std::size_t i = 0; i < n_joints; ++i) {
+        double q0  = joint_positions_[i];
+        double qg  = goal_positions_[i];
+        double mid = 0.5 * (q0 + qg);
+        double amp = 0.5 * (qg - q0);
+        point.positions[i] = mid + amp * std::sin(phase);
+      }
+
+      // time_from_start in seconds → builtin_interfaces/Duration
+      builtin_interfaces::msg::Duration dur;
+      dur.sec = static_cast<int32_t>(t);
+      dur.nanosec = static_cast<uint32_t>((t - static_cast<double>(dur.sec)) * 1e9);
+      point.time_from_start = dur;
+
+      traj_msg_.points[k] = point;
+    }
+
+    traj_msg_ready_ = true;
+    RCLCPP_INFO(
+      this->get_logger(),
+      "Precomputed UR20 joint trajectory with %zu points.", steps_total_);
+
     // Publisher for joint states
     joint_pub_ = this->create_publisher<sensor_msgs::msg::JointState>(
       "joint_states", rclcpp::QoS(10));
@@ -114,6 +166,16 @@ public:
 private:
   void timer_callback()
   {
+    // --- Bonus 2: publish the full trajectory once at the start ---
+    if (traj_msg_ready_ && !traj_msg_published_) {
+      traj_msg_.header.stamp = this->now();
+      traj_pub_->publish(traj_msg_);
+      traj_msg_published_ = true;
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Published UR20 joint trajectory on topic 'ur20_trajectory'.");
+    }
+
     publish_joint_state();
     update_and_visualize_tf();
   }
@@ -234,6 +296,13 @@ private:
   // --- ROS interfaces ---
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_pub_;
   rclcpp::TimerBase::SharedPtr timer_;
+
+    // --- Bonus 2: trajectory publisher + message ---
+  rclcpp::Publisher<trajectory_msgs::msg::JointTrajectory>::SharedPtr traj_pub_;
+  trajectory_msgs::msg::JointTrajectory traj_msg_;
+  bool traj_msg_ready_     = false;
+  bool traj_msg_published_ = false;
+
 
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_;
